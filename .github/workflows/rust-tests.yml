@@ -48,3 +48,11 @@ jobs:
         # 测试并行会把它们挤超时（首次并行跑：1191 通过 / 34 个 Elapsed 超时失败）。
         # 仓库在 Android 设备上跑 Rust 测试时同样用 --test-threads=1（见 docs/BUILD.md）。
         run: cargo test --locked --lib -- --test-threads=1
+
+      # 隔离复跑：下面这些测试用 1 秒的等待上限判断竞态，套件整体负载高时会偶发失败。
+      # 单独跑一遍能区分「逻辑回归」和「runner 负载导致的抖动」。
+      - name: 隔离复跑竞态用例
+        working-directory: rust-core
+        run: |
+          cargo test --locked --lib -- --test-threads=1 \
+            cluster_screen::tests::event_stop_can_register_while_the_setup_first_byte_waits_for_main_ownership
