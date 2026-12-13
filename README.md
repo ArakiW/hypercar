@@ -34,6 +34,7 @@
 | **BMW ID9** | IDC23 / ID9 | 支持 IPv6，主屏与 HID 就绪后激活会话 |
 | **BMW ID6** | NBT Evo | 音频与主屏就绪后激活会话。已配对的目标车机声明 iAP2 时可尝试一次主动连接 |
 | **大众 Volkswagen** | VW4131 / VW4211，参考 ID.7、帕萨特 2025 | 保持蓝牙与车机 Wi-Fi，等待本轮 CarPlay 邀请 |
+| **斯柯达 Škoda** | MOS 3.X（柯迪亚克 / 柯迪亚克 GT） | 沿用大众 MIB 建链基线；仪表副屏走 CarPlay type 111 通道（待实车验证） |
 | **Audi MIB3** | MMI 6318 / 9310 / 3315 | 支持 mDNS 发现和晚到的 `0x4301` 端点 |
 | **奔驰 Mercedes-Benz** | MBUX（MB_D-PP / MB_E-P） | 保留蓝牙，画面和音频按车机声明协商 |
 | **雪铁龙 Citroën 通用** | 参考凡尔赛 C5 X（Marelli） | 保留蓝牙，等待车机发起 CarPlay |
@@ -44,6 +45,17 @@
 | **WinPlay** | WinPlay、DiPlay | 按接收端实际声明协商画面、触摸及副屏能力 |
 
 按车机硬件平台选择档案，IDC23 使用 BMW ID9，NBT Evo 使用 BMW ID6。未知车型可从「通用（0.27）」开始。各档案的适配情况和实际验证结果见[车机档案](docs/HEADUNIT-PROFILES.md)和[验证记录](docs/VALIDATION.md)。
+
+### 本 fork 的改动
+
+本仓库是 [fw867/hypercar](https://github.com/fw867/hypercar) 的 fork，按 [GPL-3.0](LICENSE) 开源，在上游基础上补了斯柯达 MOS 3.X 适配与 CarPlay 仪表副屏支持：
+
+- **新增 `skoda_mos3x` 车机档案**：面向中文市场斯柯达 MOS 3.X 主机（柯迪亚克 / 柯迪亚克 GT），建链沿用大众 MIB 基线（VW4131 / VW4211）。档案独立于大众档案，后续按实车日志单独调整不会污染其它品牌。
+- **非 BMW 车机的仪表副屏（CarPlay type 111）**：核心层新增档案级开关 `instrument_root`，让声明了 type 111 辅助显示的车机可以用根 URL 方案拿到仪表授权（此前只有 BMW 档案走这条分支）。通用行为与上游既有断言未变。
+- **诊断输出**：`/info` 阶段对所有档案打印车机声明的副屏清单（UUID、画布尺寸、想要的 URL），并新增 `CLUSTER:` 前缀日志，用于判断车机固件是否开放仪表通道。
+- **文档**：[斯柯达柯迪亚克 GT 实车验证清单](docs/SKODA-KODIAQ-GT-VALIDATION.md)记录上车前的前提、连接流程、验收表和仪表通道的三条日志判据。
+
+这些改动**尚未在实车上验证**：档案参数是先验继承，仪表通道能否点亮取决于车机固件是否向第三方 App 声明 type 111 副屏。本 fork 暂不发布正式签名 APK（上游 Release 流水线需要发布密钥，已在本 fork 内停用），Rust 单元测试由 [`.github/workflows/rust-tests.yml`](.github/workflows/rust-tests.yml) 运行；自行构建见[构建说明](docs/BUILD.md)。
 
 ## 手机要求与画面来源
 

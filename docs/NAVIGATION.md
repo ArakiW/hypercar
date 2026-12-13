@@ -48,6 +48,28 @@ DiPlay 在认证后的 `/info` 中声明自己的 type 111 副屏 UUID。若该�
 
 仪表地图随地图卡和全屏切换时，同一会话内可重绑的地图源沿用 type 111 和编码器，以新画面的 IDR 恢复推流。巡航与导航场景变化也触发 IDR。确需重建时，先让接收端确认只拆除 type 111，再释放旧副屏 TCP。DiPlay 等接收端可能把提前收到的 EOF 视为整场投屏断开。
 
+## 非 BMW 车机的仪表副屏
+
+仪表副屏走 AirPlay 的 type 111 通道，入口 URL 有两个：根地址 `maps:/car/instrumentcluster` 和
+地图地址 `maps:/car/instrumentcluster/map`。BMW MGU 是已验证的基线；档案维度新增 `instrument_root`
+开关后，中文市场 MOS 3.X（`skoda_mos3x`）走同一条分支：SETUP 同时声明根 URL 与地图 URL，
+会话内 /info 请求也带上 `altScreenURLs`，让车机知道手机能提供仪表地图。
+
+车机用 `showUI` / `stopUI` 授权。开了 `instrument_root` 的档案上，**不带 BMW 专属选项的根 URL**
+（`maps:/car/instrumentcluster` 原样）对非 BMW 车机的副屏 UUID 也算合法授权——不会再因为 UUID
+不同而把这次授权当成撤销；BMW 专属的显示选项（罗盘 / ETA / 限速）仍只在 BMW 档位下发，
+其它档案维持旧行为（根 URL 授权一律撤销）。
+车机若拒绝带 `altScreen` 的 SETUP，既有回退会自动摘掉 `altScreen` 与 `altScreenURLs` 重试。
+
+授权判定按「声明了几块副屏」放宽：只要会话里存在任何一块仪表副屏，根 URL 授权在其中任意
+一块上都成立（BMW 档位仍要求唯一那块已认证 IC）。这样车机同时声明仪表与其它辅助屏时，
+不会因为 UUID 不同把仪表那一路误判成撤销。
+
+诊断：`CLUSTER: RTSP#N /info count=… entries=[uuid=… canvas=… initialURL=root|map|other]`
+列出车机声明的每个 type 111 副屏；`initialURL` 为 `root` 表示车机要根 URL，`map` 表示要地图 URL，
+`other` 表示车机用了其它入口。`CLUSTER: altScreen offered=true … confirmed=` 给出协商结论。
+`CLUSTER: command=showUI uuid=… url_type=instrument_root result=…` 记录每次授权判定。
+
 ## 车机订阅及发送
 
 蓝牙及 Wi-Fi 各自维护本轮 iAP2 的订阅。校验 `0x5200` 开始和 `0x5203` 结束消息的 TLV 和 u16 组件 ID，最多保留四个组件。车机声明不支持 Route Guidance 时停止发布，缺少组件号的空订阅会被拒绝。Wi-Fi 认证 READY 后才发送排队的更新。

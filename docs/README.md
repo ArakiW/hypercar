@@ -10,6 +10,7 @@
 | [协议](PROTOCOL.md) | iAP2、AirPlay、资源及关闭边界 |
 | [连接诊断](HANDSHAKE-DIAGNOSTICS.md) | 按阶段、事务与通道定位失败 |
 | [车型档案](HEADUNIT-PROFILES.md) | 统一配置、覆盖及各车型证据 |
+| [斯柯达柯迪亚克 GT 实车验证清单](SKODA-KODIAQ-GT-VALIDATION.md) | MOS 3.X 档案前提、验收表与仪表副屏判据 |
 | [CarWith源](CARWITH-SOURCE.md) | 本机七通道、认证加密及视频入流 |
 | [系统 CarLife+ 源](SYSTEM-CARLIFE-SOURCE.md) | 第三种画面来源、公开协议与使用边界 |
 | [自绘界面](CARUI-REDESIGN.md) | 首页、音乐与应用能力 |

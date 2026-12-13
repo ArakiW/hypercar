@@ -175,6 +175,7 @@ object HeadUnitProfiles {
     internal const val LINCOLN_ID = "lincoln_generic"
     internal const val HONDA_HFT1_ID = "honda_hft1"
     internal const val GM_CADILLAC_ID = "gm_cadillac"
+    internal const val SKODA_MOS3X_ID = "skoda_mos3x"
     internal const val TOYOTA_WILDLANDER_PAIRING_HINT =
         "车机首次弹出互联选择时，请在 8 秒内点「Apple CarPlay」。超时后可从车机「更多应用 → 手机互联」重新开启。"
 
@@ -359,6 +360,25 @@ object HeadUnitProfiles {
         pairingHint = "先完成系统蓝牙配对，在「目标车机」选定这台大众车机；首次请手动连接车机 Wi-Fi，并在车机确认 Apple CarPlay。",
     )
 
+    /**
+     * 上汽大众斯柯达 MOS 3.X（柯迪亚克 / 柯迪亚克 GT）：中文市场 MIB3 衍生主机。
+     *
+     * 与 [VOLKSWAGEN] 同代同平台（VW4131 / VW4211 基线），车机支持苹果 CarPlay 无线映射，
+     * 所以建链策略直接沿用大众 MIB 档案，只在品牌与车型维度拆开，
+     * 后续按实车日志单独调整时不影响其它品牌。
+     * 尚未实车验证：首次连接与二次上车都要以真车日志为准。
+     */
+    val SKODA_MOS3X = VOLKSWAGEN.copy(
+        id = SKODA_MOS3X_ID,
+        label = "斯柯达 Škoda",
+        model = "MOS 3.X（柯迪亚克 / 柯迪亚克 GT）",
+        listing = HeadUnitListing(brandId = "skoda", brandName = "斯柯达 Škoda", platformName = "MOS 3.X",
+            vehicleModels = listOf("柯迪亚克 GT", "柯迪亚克"), aliases = listOf("Kodiaq", "Kodiaq GT", "MOS 3.X")),
+        notes = "中文市场 MOS 3.X 主机，车机支持苹果 CarPlay 无线映射。建链沿用大众 MIB 基线，尚未实车验证。",
+        verified = false,
+        pairingHint = "先完成系统蓝牙配对，在「目标车机」选定这台斯柯达车机；首次请手动连接车机 Wi-Fi，并在车机确认 Apple CarPlay。",
+    )
+
     /** Issue #122 observed the C5 X Marelli receiver using 0x5703, a ctrl invite, and TCP 7000. */
     val CITROEN = HeadUnitProfile(
         id = "citroen_generic",
@@ -467,7 +487,7 @@ object HeadUnitProfiles {
     /** 内置档案（出厂就有的，断网也一定在）。宝马排第一：它是默认档案。 */
     val builtin: List<HeadUnitProfile> =
         listOf(BMW_ID85, BMW_ID6, BMW_ID9, GENERIC, MOTORCYCLE, WINPLAY, AUDI_MIB3, VOLKSWAGEN,
-            CITROEN, MERCEDES_MBUX, TOYOTA_WILDLANDER, LINCOLN, HONDA_HFT1, GM_CADILLAC)
+            SKODA_MOS3X, CITROEN, MERCEDES_MBUX, TOYOTA_WILDLANDER, LINCOLN, HONDA_HFT1, GM_CADILLAC)
 
     /**
      * 全部可用档案 = 内置 + 远程（GitHub 下发的 `profiles/headunits.json`）。

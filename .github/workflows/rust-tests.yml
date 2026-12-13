@@ -1,0 +1,47 @@
+# Rust 单元测试（fork 专用）
+#
+# 上游 android-ci.yml 每次 push 都会构建**正式签名**的 Release APK，缺少
+# KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD 会直接失败
+# （绝不退回 debug 签名）。fork 没有上游的发布密钥，因此那条工作流已在本仓库
+# 停用（Settings → Actions → Build Release APK → Disable），Rust 单元测试由本文件接手。
+#
+# 注意：提交信息里不要写 [skip ci]。GitHub 原生支持跳过词，会让本次 push 的
+# **所有**工作流都不触发（包括本文件）。
+#
+# 为什么单独跑：rust-core 的单元测试依赖 Unix FD / 本地套接字语义，
+# 在 Windows 上跑不起来，Linux CI 才是它们的真实运行环境。
+name: Rust Unit Tests
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: cargo test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # audiopus_sys 的 CMake 构建脚本要求 cmake < 4 的策略版本；GitHub 镜像上的
+      # cmake 可能是 4.x，不设这一项会以 "Compatibility with CMake < 3.5" 失败。
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 安装 host 构建依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential pkg-config
+
+      - name: 跑 Rust 单元测试
+        working-directory: rust-core
+        run: cargo test --locked --lib

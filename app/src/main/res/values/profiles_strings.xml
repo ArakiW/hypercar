@@ -65,6 +65,13 @@
     <string name="profile_passat_2025">2025 Passat</string>
     <string name="profile_volkswagen_notes">After selecting the target head unit, stay connected to Bluetooth and the head unit’s Wi-Fi and wait for its CarPlay invitation.</string>
     <string name="profile_volkswagen_pairing_hint">Pair in the phone’s Bluetooth settings, then select this Volkswagen as the target head unit. For the first connection, join the head unit’s Wi-Fi manually and approve Apple CarPlay on its display.</string>
+    <string name="profile_skoda_label">Škoda</string>
+    <string name="profile_skoda_model">MOS 3.X (Kodiaq / Kodiaq GT)</string>
+    <string name="profile_skoda_platform_name">MOS 3.X</string>
+    <string name="profile_skoda_kodiaq">Kodiaq</string>
+    <string name="profile_skoda_kodiaq_gt">Kodiaq GT</string>
+    <string name="profile_skoda_notes">Chinese-market MOS 3.X head unit with wireless Apple CarPlay mapping. Uses the Volkswagen MIB connection baseline; not yet verified on a real car.</string>
+    <string name="profile_skoda_pairing_hint">Pair in the phone’s Bluetooth settings, then select this Škoda head unit as the target. For the first connection, join the head unit’s Wi-Fi manually and approve Apple CarPlay on its display.</string>
     <string name="profile_citroen_label">Citroën (generic)</string>
     <string name="profile_citroen_brand_name">Citroën</string>
     <string name="profile_citroen_model">Wireless CarPlay</string>

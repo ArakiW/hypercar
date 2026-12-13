@@ -42,6 +42,18 @@ cd ..
 
 以上手动命令用于已配置好环境的终端。Windows 中文路径优先使用 build-local.ps1；手动运行 Gradle 时使用脚本建立的 ASCII 路径。本地与 CI 均读取仓库根 version.properties，不再传 BuildNumber 或 hypercar.buildNumber。
 
+Windows 上编译 Rust 核心层时有一条容易踩的坑：**不要设置 `CMAKE_TOOLCHAIN_FILE`**（含
+`CMAKE_TOOLCHAIN_FILE_<target>` 形式）。NDK 自带的 `android-legacy.toolchain.cmake` 只读 CMake 变量
+`ANDROID_ABI`，不读同名环境变量，一旦指定了 toolchain 文件又没带 `-DANDROID_ABI`，CMake 会把 ABI
+默认成 `armeabi-v7a`，随后 NDK clang 带着 `-march=armv7-a` 去编 aarch64 目标，报
+`unsupported argument 'armv7-a' to option '-march='`。不设 toolchain 文件时，CMake 自带的 Android
+支持会从环境导入 `ANDROID_ABI` / `ANDROID_PLATFORM`，与 CI（ubuntu-latest）走的正是这条路。
+`tools/build-local.ps1` 因此只设 `CMAKE_GENERATOR=Ninja` 与 `CMAKE_POLICY_VERSION_MINIMUM=3.5`。
+另外 `audiopus_sys` 失败后 cargo 会缓存并重放 build script 的输出，改环境变量前先
+`cargo clean --target aarch64-linux-android -p audiopus_sys`（Windows 上还要把残留的
+`target\aarch64-linux-android\release\build\audiopus_sys` 目录移走，否则 CMake 会拿着旧的
+`CMakeCache.txt` 报 "generator Ninja does not match the generator used previously"）。
+
 本项目 JNI 层依赖 Unix FD，完整 Rust crate 不能直接当作通用 Windows 程序测试。需要在 Android
 执行 Rust 测试时，使用 `cargo ndk -t arm64-v8a test --release --lib --no-run`，将生成的测试可执行文件
 推到 `/data/local/tmp/`、赋予执行权限后在手机运行。具体可执行文件路径以 cargo 输出为准。

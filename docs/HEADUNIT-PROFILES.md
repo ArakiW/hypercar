@@ -58,6 +58,21 @@ useScreenResourceLifecycle 默认false；有效值为档案值 OR 用户开关�
 
 CarLetter 接收端的音频处理见[音频](AUDIO.md)。
 
+## 斯柯达
+
+`skoda_mos3x` 覆盖上汽大众斯柯达 MOS 3.X 主机（柯迪亚克、柯迪亚克 GT）。该系统是中文市场
+MIB3 的衍生型号，车机支持苹果 CarPlay 无线映射，与大众 MIB（VW4131 / VW4211）同代，
+因此建链参数直接沿用 `volkswagen_mib` 基线：保持蓝牙与车机 Wi-Fi，等待本轮 CarPlay 邀请，
+控制端点优先 mDNS，兜底端口 7000/7001/7100/17000。
+
+与大众档案分开的原因：档案 ID 不同的连接参数不能混用，后续按实车日志调整斯柯达时不会污染
+其它品牌。**当前状态为未实测**，首次连接、二次上车、方向盘切歌与导航恢复都还需真车记录。
+
+仪表副屏：`skoda_mos3x` 复用 BMW 那条 type 111 副屏分支的实现（SETUP 同时声明根 URL 与地图 URL，
+会话内 /info 带 `altScreenURLs`）——BMW 侧已验证，**MOS 侧未实测**。MOS 3.X 是否真的提供
+副屏通道只能实车确认，日志看
+`CLUSTER: … /info count=… entries=[…]` 与 `CLUSTER: altScreen offered=true … confirmed=`。
+
 ## 雪铁龙
 
 「雪铁龙 Citroën 通用」参考[凡尔赛 C5 X 的连接日志](https://github.com/fw867/hypercar/issues/122)。该样本的 Marelli CARLINE_1 车机通过 `0x5703` 提供热点凭据，随后发送控制邀请，并在 TCP 7000 上成功投屏。档案在同一轮连接中发送 CarPlay 可用性和传输标识，保留蓝牙配置文件。端口和音视频优先采用车机的有效声明，缺少控制端口时使用 7000。新档案标记为未实测，待验证冷启动能否一次连上，以及蓝牙通话后的媒体恢复。

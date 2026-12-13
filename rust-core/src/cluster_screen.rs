@@ -67,6 +67,7 @@ pub(crate) struct Display {
     initial_map: Option<u8>,
     suggest_urls: Vec<String>,
     bmw_instrument: bool,
+    instrument_root: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +101,34 @@ pub(crate) fn bmw_suggestion_list(info: &Value) -> String {
         None => "<invalid_type>",
     }).collect();
     format!("count={} first={entries:?}", urls.len())
+}
+
+/// Compact summary of the auxiliary displays a receiver declared: uuid, canvas and the
+/// instrument URL it wants. This answers whether a head unit exposes an instrument cluster.
+pub(crate) fn declared_alt_screens(info: &Value) -> String {
+    fn number(value: Option<&Value>) -> String {
+        match value {
+            Some(value) => value.as_int().map_or_else(|| "invalid".into(), |number| number.to_string()),
+            None => "absent".into(),
+        }
+    }
+    let Some(displays) = info.get("displays").and_then(Value::as_array) else {
+        return "displays_unavailable".into();
+    };
+    let entries: Vec<String> = displays.iter().filter(|display| kind(display) == Some(111)).take(4).map(|display| {
+        let uuid = uuid_text(display.get("uuid")).unwrap_or_else(|| "absent".into());
+        let canvas = format!("{}x{}", number(display.get("widthPixels")), number(display.get("heightPixels")));
+        let initial = match display.get("initialURL").and_then(Value::as_str) {
+            Some(url) => match url.split('?').next() {
+                Some(MAP_URL) => "map".to_owned(),
+                Some(BMW_IC_URL) => "root".to_owned(),
+                _ => "other".to_owned(),
+            },
+            None => "absent".to_owned(),
+        };
+        format!("uuid={uuid} canvas={canvas} initialURL={initial}")
+    }).collect();
+    format!("count={} entries={entries:?}", entries.len())
 }
 
 /// Read the receiver's declaration before display filtering. Only known URLs and options may be logged.
@@ -214,6 +243,7 @@ impl Display {
             initial_appearance: crate::receiver_ui::declared_appearance(d),
             encoder_fps: airplay::display_max_fps(d).unwrap_or(2).min(2) as i32,
             initial_map, suggest_urls: suggest_url.into_iter().collect(), bmw_instrument: false,
+            instrument_root: false,
         })
     }
 
@@ -275,6 +305,8 @@ pub(crate) enum Offer {
     AwaitingDisplays,
     Declared(Display),
     BmwInstrument,
+    /// A profile that negotiated the instrument URL pair without the BMW UUID.
+    InstrumentRoot,
 }
 
 pub(crate) fn alt_screen_enabled(reply: &Value) -> bool {
@@ -283,16 +315,26 @@ pub(crate) fn alt_screen_enabled(reply: &Value) -> bool {
 }
 
 impl Offer {
-    pub(crate) fn prepare(info: &Value, encrypted: bool, minimal_profile: bool, bmw_mgu: bool) -> Option<Self> {
-        Self::prepare_with_sources(info, encrypted, minimal_profile, bmw_mgu, Display::source_available, Self::source_capable)
+    /// `instrument_root` opts a profile into the root + map instrument URL pair. BMW MGU is
+    /// the proven baseline; a Chinese MOS 3.X cluster uses the same entry point.
+    pub(crate) fn prepare(info: &Value, encrypted: bool, minimal_profile: bool, bmw_mgu: bool,
+        instrument_root: bool) -> Option<Self> {
+        Self::prepare_with_sources(info, encrypted, minimal_profile, bmw_mgu, instrument_root,
+            Display::source_available, Self::source_capable)
     }
 
     fn prepare_with_sources(info: &Value, encrypted: bool, minimal_profile: bool, bmw_mgu: bool,
+        instrument_root: bool,
         display_available: impl Fn(&Display) -> bool, source_capable: impl Fn() -> bool) -> Option<Self> {
         if !encrypted { return None; }
         let mut candidates = Display::candidates(info);
         if let Some(display) = candidates.iter().find(|display| same_uuid(&display.uuid, BMW_IC_UUID)) {
             return display_available(display).then_some(Self::BmwInstrument);
+        }
+        // A profile that opted into the instrument cluster always negotiates the root URL
+        // pair, even when the receiver declared its auxiliary display before the session SETUP.
+        if instrument_root && !bmw_mgu {
+            return source_capable().then_some(Self::InstrumentRoot);
         }
         if candidates.len() == 1 {
             let display = candidates.remove(0);
@@ -324,7 +366,7 @@ impl Offer {
     }
 
     pub(crate) fn advertises_bmw_urls(&self, info: &Value) -> bool {
-        if !matches!(self, Self::BmwInstrument) { return false; }
+        if !matches!(self, Self::BmwInstrument | Self::InstrumentRoot) { return false; }
         if declares_display(info, 111, BMW_IC_UUID) || declares_display(info, 111, BMW_STAGE_UUID) { return true; }
         !(airplay::is_diplay_receiver(info) || declares_diplay_displays(info))
     }
@@ -406,6 +448,21 @@ impl Offer {
                     early.width, early.height, display.width, display.height));
                 false
             });
+        }
+        // An instrument profile accepts the root URL grant on any declared cluster display
+        // and asks the receiver to open the cluster view with the same URL pair.
+        if matches!(self, Self::InstrumentRoot) {
+            let use_firmware_url = info.get("altScreenSuggestUIURLs").is_none();
+            for display in &mut displays {
+                display.instrument_root = true;
+                if use_firmware_url || display.suggest_urls.is_empty() {
+                    for url in [BMW_IC_URL, MAP_URL] {
+                        if !display.suggest_urls.iter().any(|seen| seen == url) {
+                            display.suggest_urls.push(url.to_owned());
+                        }
+                    }
+                }
+            }
         }
         (!displays.is_empty()).then_some(displays)
     }
@@ -562,6 +619,7 @@ impl MapSource for Encoder {
 #[derive(Default, Clone)]
 struct Request {
     bmw_instrument: bool,
+    instrument_root: bool,
     display_index: Option<usize>,
     suggestion_index: Option<usize>,
     grant: Option<Arc<AtomicBool>>,
@@ -623,7 +681,12 @@ struct Selection { received_at: Instant, map_options: Option<u8>, bmw_root: bool
 impl Selection {
     fn parse(command: &str, body: &Value, received_at: Instant) -> Option<(String, Self)> {
         let id = crate::receiver_ui::display_target(body).ok()??;
-        let options_for = |url| instrument_url_options(url, same_uuid(&id, BMW_IC_UUID));
+        // The root URL is the instrument entry point. A cluster other than BMW may answer
+        // with the same URL: that is a grant too, but only the exact URL without BMW-only
+        // display options, and only on a display that is not the BMW IC.
+        let bmw_id = same_uuid(&id, BMW_IC_UUID);
+        let options_for = |url| instrument_url_options(url, bmw_id)
+            .or_else(|| (!bmw_id && url == BMW_IC_URL).then_some(0));
         let params = body.get("params");
         if params.is_some_and(|value| value.as_dict().is_none()) { return None; }
         let nested = params.and_then(|p| p.get("url"));
@@ -650,8 +713,13 @@ impl Selection {
         Some((id, Self { received_at, map_options, bmw_root }))
     }
 
-    fn for_profile(mut self, bmw_instrument: bool) -> Self {
-        if self.bmw_root && !bmw_instrument { self.map_options = None; }
+    fn for_profile(mut self, bmw_instrument: bool, instrument_root: bool) -> Self {
+        // The root URL is the instrument entry point. A profile that opted into the
+        // instrument cluster keeps the grant and drops the BMW-only display options.
+        // Every other profile keeps the previous behaviour: no grant at all.
+        if self.bmw_root && !bmw_instrument && self.map_options.is_some() {
+            self.map_options = if instrument_root { Some(0) } else { None };
+        }
         self
     }
 
@@ -863,7 +931,7 @@ impl Ingress {
             }
             IngressState::Active { uuids, latest, since, request } if received_at >= *since => {
                 if let Some(index) = uuids.iter().position(|uuid| same_uuid(uuid, &id)) {
-                    let selection = selection.for_profile(request.borrow().bmw_instrument);
+                    let selection = selection.for_profile(request.borrow().bmw_instrument, request.borrow().instrument_root);
                     if first_request() && latest[index].is_none_or(|previous| selection.follows(previous)) {
                         latest[index] = Some(selection);
                         if request.send_if_modified(|desired| {
@@ -899,7 +967,7 @@ impl Ingress {
             entries.sort_by_key(|(_, selected)| selected.received_at);
             for (id, selection) in entries.iter().filter(|(_, selected)| selected.received_at >= since) {
                 if let Some(index) = uuids.iter().position(|uuid| same_uuid(uuid, id)) {
-                    let selection = selection.for_profile(initial.bmw_instrument);
+                    let selection = selection.for_profile(initial.bmw_instrument, initial.instrument_root);
                     if latest[index].is_none_or(|previous| selection.follows(previous)) {
                         latest[index] = Some(selection);
                         selection.apply_to_display(index, &mut initial);
@@ -1004,6 +1072,7 @@ impl Commands {
             // A BMW IC can stop before its first showUI, even when /info also lists Stage.
             let rx = ingress.attach_displays(displays.iter().map(|d| d.uuid.clone()).collect(), since, Request {
                 bmw_instrument: matches!(displays.as_slice(), [display] if display.bmw_instrument),
+                instrument_root: displays.iter().any(|display| display.instrument_root),
                 display_index: (initial_display.is_some() || single_bmw_ic).then_some(0),
                 suggestion_index: displays.iter().position(|display| !display.suggest_urls.is_empty()),
                 grant: initial_map.map(|_| Arc::new(AtomicBool::new(true))),
@@ -2709,15 +2778,15 @@ mod tests {
     fn explicitly_declared_cluster_can_negotiate_under_minimal_or_other_profiles() {
         let info = Value::dict(vec![("displays",Value::array(vec![display(110,MAIN),display(111,AUX)]))]);
         for minimal in [false, true] { for bmw in [false, true] {
-            let offer = Offer::prepare_with_sources(&info, true, minimal, bmw, |_| true, || true).unwrap();
+            let offer = Offer::prepare_with_sources(&info, true, minimal, bmw, false, |_| true, || true).unwrap();
             assert!(matches!(offer, Offer::Declared(_)));
             assert!(offer.resolve(&info, &Value::dict(vec![])).is_none());
             let accepted = Value::dict(vec![("enabledFeatures",Value::array(vec![Value::str("altScreen")]))]);
             assert_eq!(offer.resolve(&info, &accepted).unwrap()[0].uuid, AUX);
         } }
-        assert!(Offer::prepare_with_sources(&info, false, false, false, |_| true, || true).is_none());
-        assert!(Offer::prepare_with_sources(&info, true, false, false, |_| false, || true).is_none());
-        assert!(Offer::prepare_with_sources(&Value::dict(vec![]), true, true, false, |_| true, || true).is_none());
+        assert!(Offer::prepare_with_sources(&info, false, false, false, false, |_| true, || true).is_none());
+        assert!(Offer::prepare_with_sources(&info, true, false, false, false, |_| false, || true).is_none());
+        assert!(Offer::prepare_with_sources(&Value::dict(vec![]), true, true, false, false, |_| true, || true).is_none());
     }
 
     #[test]
@@ -2732,7 +2801,7 @@ mod tests {
     #[test]
     fn minimal_bootstrap_only_offers_an_undeclared_display_after_a_receiver_map_hint() {
         let info = Value::dict(vec![("altScreenSuggestUIURLs",Value::array(vec![Value::str(MAP_URL)]))]);
-        let offer = Offer::prepare_with_sources(&info, true, true, false, |_| true, || true).unwrap();
+        let offer = Offer::prepare_with_sources(&info, true, true, false, false, |_| true, || true).unwrap();
         assert!(matches!(offer, Offer::AwaitingDisplays));
         let accepted = Value::dict(vec![("enabledFeatures",Value::array(vec![Value::str("altScreen")]))]);
         assert!(offer.resolve(&info, &accepted).is_none()); // A URL never invents a stream UUID or its dimensions.
@@ -2740,7 +2809,7 @@ mod tests {
         if let Value::Dict(fields) = &mut malformed {
             fields.push((Value::str("displays"),Value::array(vec![display(111,MAIN)])));
         }
-        assert!(Offer::prepare_with_sources(&malformed, true, true, false, |_| true, || true).is_none());
+        assert!(Offer::prepare_with_sources(&malformed, true, true, false, false, |_| true, || true).is_none());
     }
     #[test]
     fn final_auxiliary_rate_and_uuid_letter_case_do_not_invalidate_an_early_offer() {
@@ -6138,7 +6207,7 @@ mod tests {
         use tokio::{io::AsyncReadExt, net::{TcpListener, TcpStream}, time::timeout};
         let mut f = Fixture::new(crate::modes::Modes::initial()).await;
         let display = Display { width:64, height:48, safe:[0,0,64,48], background:[0,0,64,48],
-            view_areas:Vec::new(), initial_appearance:(None, None), uuid:AUX.into(), encoder_fps:2, initial_map:None, suggest_urls:Vec::new(), bmw_instrument:false };
+            view_areas:Vec::new(), initial_appearance:(None, None), uuid:AUX.into(), encoder_fps:2, initial_map:None, suggest_urls:Vec::new(), bmw_instrument:false, instrument_root:false };
         let (commands, rx) = test_commands(Instant::now());
         let worker = tokio::spawn(run(vec![display], f.session.clone(), rx, |_, _, _| Some(FixtureMap), ready_map, None, false));
         let request = command(AUX,MAP_URL);
@@ -6194,7 +6263,7 @@ mod tests {
         use tokio::{io::AsyncReadExt, net::{TcpListener, TcpStream}};
         let sample = SAMPLE;
         let display = Display { width:64, height:48, safe:[0,0,64,48], background:[0,0,64,48],
-            view_areas:Vec::new(), initial_appearance:(None, None), uuid:AUX.into(), encoder_fps:2, initial_map:None, suggest_urls:Vec::new(), bmw_instrument:false };
+            view_areas:Vec::new(), initial_appearance:(None, None), uuid:AUX.into(), encoder_fps:2, initial_map:None, suggest_urls:Vec::new(), bmw_instrument:false, instrument_root:false };
         assert!(first_idr(sample, &display));
         assert!(!first_idr(sample, &aux()));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

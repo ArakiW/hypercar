@@ -34,6 +34,7 @@ Choose a profile and target device under **Settings → My head unit**. Built-in
 | **BMW ID9** | IDC23 / ID9 | Supports IPv6. Activates the session once the main screen and HID are ready. |
 | **BMW ID6** | NBT Evo | Activates the session once audio and the main screen are ready. Can attempt one outbound connection if the paired target advertises iAP2. |
 | **Volkswagen** | VW4131 / VW4211, including reference units from the ID.7 and 2025 Passat | Keeps Bluetooth and head unit Wi-Fi active while waiting for the current CarPlay invitation. |
+| **Škoda** | MOS 3.X (Kodiaq / Kodiaq GT) | Uses the Volkswagen MIB connection baseline; the instrument cluster uses the CarPlay type 111 auxiliary-display channel (not yet verified on a real car). |
 | **Audi MIB3** | MMI 6318 / 9310 / 3315 | Supports mDNS discovery and late-arriving `0x4301` endpoints. |
 | **Mercedes-Benz** | MBUX (MB_D-PP / MB_E-P) | Keeps Bluetooth active and negotiates video and audio from the head unit's declared capabilities. |
 | **Citroën (generic)** | Based on the Versailles C5 X (Marelli) | Keeps Bluetooth active while waiting for the head unit to initiate CarPlay. |
@@ -44,6 +45,17 @@ Choose a profile and target device under **Settings → My head unit**. Built-in
 | **WinPlay** | WinPlay and DiPlay | Negotiates video, touch, and secondary screens from the receiver's capabilities. |
 
 Choose by hardware platform. Use **BMW ID9** for IDC23 and **BMW ID6** for NBT Evo. For an unknown head unit, start with **Generic (0.27)**. [Profile details](docs/HEADUNIT-PROFILES.md) · [Validation results](docs/VALIDATION.md)
+
+### Changes in this fork
+
+This repository is a fork of [fw867/hypercar](https://github.com/fw867/hypercar), licensed under [GPL-3.0](LICENSE). It adds Škoda MOS 3.X support and CarPlay instrument-cluster support on top of upstream:
+
+- **New `skoda_mos3x` head unit profile** for Chinese-market Škoda MOS 3.X head units (Kodiaq / Kodiaq GT). The connection baseline follows the Volkswagen MIB profile (VW4131 / VW4211). The profile is kept separate from the Volkswagen one, so later tuning from real-car logs does not affect other brands.
+- **Instrument cluster on non-BMW head units (CarPlay type 111)**: a profile-level `instrument_root` switch in the core lets a head unit that declares a type 111 auxiliary display obtain instrument authorization through the root-URL proposal. Previously only the BMW profiles took that path. Generic behavior and the existing upstream assertions are unchanged.
+- **Diagnostics**: the `/info` stage now prints the declared auxiliary displays (UUID, canvas size, requested URL) for every profile, and the cluster lines carry a `CLUSTER:` prefix, so it is visible whether the head unit firmware exposes the instrument channel.
+- **Docs**: the [Skoda Kodiaq GT real-car validation checklist](docs/SKODA-KODIAQ-GT-VALIDATION.md) lists the prerequisites, the connection flow, the acceptance table, and the three log checks for the instrument channel.
+
+These changes are **not yet verified on a real car**: the profile parameters are inherited by analogy, and whether the instrument channel lights up depends on the head unit firmware declaring a type 111 auxiliary display to third-party apps. This fork publishes no release-signed APK (the upstream release pipeline needs the release keystore and is disabled in this fork); Rust unit tests run in [`.github/workflows/rust-tests.yml`](.github/workflows/rust-tests.yml). See the [build notes](docs/BUILD.md) to build it yourself.
 
 ## Phone requirements and projection sources
 

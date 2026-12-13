@@ -481,8 +481,16 @@ async fn negotiate_connection(
         .map_err(|e| format!("计时服务启动失败 ({control_local}): {e}"))?;
     let propose_buffered = p.proposes_buffered_media(shared_secret.is_some(), &info);
     let bmw_mgu = p.head_unit_profile == "bmw_id85" && !p.skip_bluetooth_handoff;
+    // Chinese MOS 3.X clusters use the same instrument entry point as the BMW IC. The
+    // profile id is the only switch the session layer needs; BMW-UUID behaviour stays
+    // keyed to the declared UUID.
+    let instrument_root = p.head_unit_profile == "skoda_mos3x" && !p.skip_bluetooth_handoff;
+    if instrument_root || bmw_mgu {
+        emit_log(&format!("CLUSTER: profile={} instrument_root={} bmw_mgu={}",
+            p.head_unit_profile, instrument_root, bmw_mgu));
+    }
     let cluster = crate::cluster_screen::Offer::prepare(&info, shared_secret.is_some(), p.mbux_screen_bootstrap,
-        bmw_mgu);
+        bmw_mgu, instrument_root);
     let local_focus = p.carwith_display.is_none() && !p.mbux_screen_bootstrap && !p.desktop_receiver;
     let (root, session_info, hevc_proposed, buffered_offered) = setup_and_read_info(
         &channel, &p.device_id, &p.device_name, timing.port, shared_secret.is_some(), info, p.mbux_screen_bootstrap, p.id9_screen_bootstrap, mbux_media_compat, p.bmw_capabilities, prefer_hevc, propose_buffered, Some(&mut *cleanup), p.wifi_mac_address.as_deref(), cluster, p.request_receiver_stats, bmw_mgu && !p.desktop_receiver, local_focus).await?;
@@ -4762,10 +4770,11 @@ async fn setup_and_read_info(
             if let Some(contexts) = crate::receiver_ui::info_context_summary(&value, bmw_session_info) {
                 emit_log(&format!("RECEIVER-UI: RTSP#{} /info ui_context_advertised={advertise_map_context} {contexts}", channel.trace_id()));
             }
+            emit_log(&format!("CLUSTER: RTSP#{} /info {}", channel.trace_id(), crate::cluster_screen::declared_alt_screens(&value)));
+            emit_log(&format!("CLUSTER: RTSP#{} /info altScreenSuggestUIURLs={}", channel.trace_id(),
+                crate::cluster_screen::bmw_suggestion_list(&value)));
             if bmw_session_info {
                 emit_log(&format!("CLUSTER: RTSP#{} /info {}", channel.trace_id(), crate::cluster_screen::bmw_initial_urls(&value)));
-                emit_log(&format!("CLUSTER: RTSP#{} /info altScreenSuggestUIURLs={}", channel.trace_id(),
-                    crate::cluster_screen::bmw_suggestion_list(&value)));
             }
             (value, "session_info")
         }
@@ -4786,7 +4795,8 @@ async fn setup_and_read_info(
         emit_log(&line);
     }
     if let Some(offer) = cluster.filter(|_| cluster_offered) {
-        let deferred = matches!(offer, crate::cluster_screen::Offer::AwaitingDisplays | crate::cluster_screen::Offer::BmwInstrument);
+        let deferred = matches!(offer, crate::cluster_screen::Offer::AwaitingDisplays | crate::cluster_screen::Offer::BmwInstrument
+            | crate::cluster_screen::Offer::InstrumentRoot);
         if info_source == "session_info" {
             if let Some(display) = offer.resolve_with_diagnostics(&info, &setup, |line| {
                 emit_log(&format!("CLUSTER: RTSP#{} /info {line}", channel.trace_id()));
