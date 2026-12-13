@@ -25,7 +25,7 @@ jobs:
   test:
     name: cargo test
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # audiopus_sys 的 CMake 构建脚本要求 cmake < 4 的策略版本；GitHub 镜像上的
       # cmake 可能是 4.x，不设这一项会以 "Compatibility with CMake < 3.5" 失败。
@@ -44,4 +44,7 @@ jobs:
 
       - name: 跑 Rust 单元测试
         working-directory: rust-core
-        run: cargo test --locked --lib
+        # 必须单线程：这些测试用 2~3 秒的 socket 超时判断交互，CI runner 上 1200 多个
+        # 测试并行会把它们挤超时（首次并行跑：1191 通过 / 34 个 Elapsed 超时失败）。
+        # 仓库在 Android 设备上跑 Rust 测试时同样用 --test-threads=1（见 docs/BUILD.md）。
+        run: cargo test --locked --lib -- --test-threads=1
