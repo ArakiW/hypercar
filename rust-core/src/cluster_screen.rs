@@ -6499,6 +6499,49 @@ mod tests {
     }
 
     #[test]
+    fn the_instrument_root_offer_needs_the_profile_opt_in() {
+        // A Chinese MOS 3.X cluster declares its own UUID, so the offer must be the
+        // instrument one: the profile has to opt into the root URL pair explicitly.
+        let info = Value::dict(vec![("displays", Value::array(vec![
+            display(110, MAIN), display(111, AUX),
+        ]))]);
+        let plain = Offer::prepare_with_sources(&info, true, false, false, false, |_| true, || true).unwrap();
+        assert!(matches!(plain, Offer::Declared(_)));
+        let instrument = Offer::prepare_with_sources(&info, true, false, false, true, |_| true, || true).unwrap();
+        assert!(matches!(instrument, Offer::InstrumentRoot));
+        // The BMW MGU profile keeps its own offer when the receiver declares no cluster.
+        let bare = Value::dict(vec![("displays", Value::array(vec![display(110, MAIN)]))]);
+        let bmw = Offer::prepare_with_sources(&bare, true, false, true, false, |_| true, || true).unwrap();
+        assert!(matches!(bmw, Offer::BmwInstrument));
+    }
+
+    #[test]
+    fn the_instrument_root_offer_marks_the_cluster_and_offers_the_url_pair() {
+        let info = Value::dict(vec![("displays", Value::array(vec![
+            display(110, MAIN), display(111, AUX),
+        ]))]);
+        let displays = Offer::InstrumentRoot.resolve(&info, &accepted_alt_screen()).unwrap();
+        assert_eq!(displays.len(), 1);
+        assert_eq!(displays[0].uuid, AUX);
+        assert!(displays[0].instrument_root);
+        assert!(displays[0].suggest_urls.iter().any(|url| url == BMW_IC_URL));
+        assert!(displays[0].suggest_urls.iter().any(|url| url == MAP_URL));
+    }
+
+    #[test]
+    fn a_root_show_on_a_non_bmw_cluster_needs_the_instrument_root_profile() {
+        // The root URL is the instrument entry point. A cluster other than BMW answers with
+        // it too, but only a profile that opted into the instrument channel keeps the grant.
+        for instrument_root in [false, true] {
+            let ingress = Ingress::default();
+            let now = Instant::now();
+            ingress.queue("showUI", &command(AUX, BMW_IC_URL), now, || true);
+            let requests = ingress.attach(AUX.into(), now, Request { instrument_root, ..Default::default() });
+            assert_eq!(requests.borrow().has_live_grant(), instrument_root);
+        }
+    }
+
+    #[test]
     fn bmw_info_keeps_wire_order_and_known_options_in_diagnostics() {
         let info = Value::dict(vec![("altScreenSuggestUIURLs", Value::array(vec![
             Value::str(BMW_MAP_URL), Value::str("stage:/private?key=secret"),

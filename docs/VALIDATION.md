@@ -53,6 +53,6 @@ Windows 下可使用 Android 原生测试启动器运行已编译的 arm64 测�
 
 ## 本 fork 的自动化验证
 
-上游的 Release 流水线做的是 Android 交叉编译与 Kotlin 单测；`rust-core` 的单元测试依赖 Unix FD 语义，Windows 上不能作为普通程序运行（见[编译、安装与发布](BUILD.md)）。本 fork 另开 [`.github/workflows/rust-tests.yml`](../.github/workflows/rust-tests.yml)，在 Linux runner 上执行 `cargo test --lib`，覆盖本次改动涉及的 `cluster_screen` / `airplay` 断言。
+上游的 Release 流水线做的是 Android 交叉编译与 Kotlin 单测；`rust-core` 的单元测试依赖 Unix FD 语义，Windows 上不能作为普通程序运行（见[编译、安装与发布](BUILD.md)）。本 fork 另开 [`.github/workflows/rust-tests.yml`](../.github/workflows/rust-tests.yml)，在 Linux runner 上执行 `cargo test --lib`：门禁锁 `cluster_screen` 模块（含本次新增的 `instrument_root` 用例），全量套件作为参考输出留档。
 
 车机侧结论仍以实车为准：斯柯达 MOS 3.X 档案与仪表副屏（CarPlay type 111）通道都是待验证项，验收步骤见[斯柯达柯迪亚克 GT 实车验证清单](SKODA-KODIAQ-GT-VALIDATION.md)。
